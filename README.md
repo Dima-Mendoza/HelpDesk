@@ -1,68 +1,78 @@
-# Help Desk — PostgreSQL & JDBC
+# Help Desk Debug Lab — Java 17 & PostgreSQL
 
-A database-backed evolution of the Java 17 Help Desk project. The application persists users, support tickets, categories, departments, comments, and status history in PostgreSQL instead of an in-memory collection.
+A console-based ticket management application focused on defect diagnosis, SQL correctness, transactional consistency, and incremental feature development. This version fixes the defects in the supplied educational starter project and adds SLA deadlines and pagination.
 
 ## Features
 
-- JDBC repositories for ticket and user CRUD with parameterized SQL and generated IDs.
-- Transactional ticket assignment and status changes, including status history and rollback.
-- Row-level locking (`SELECT ... FOR UPDATE`) to serialize concurrent status changes.
-- User roles, active categories, external and internal comments, and input validation.
-- Combined status/priority filtering, case-insensitive search (`ILIKE`), and JOIN-based ticket details.
-- SQL reporting by status, category, and support-agent workload.
-- Existing console/email/Telegram notification interfaces; email and Telegram are simulated.
+- Ticket listing, lookup, status filtering, and case-insensitive partial title search.
+- Support-agent assignment and role validation.
+- Ticket-specific comments and validated state transitions.
+- Atomic status updates and history writes using JDBC transactions.
+- Database-level email uniqueness and priority validation.
+- SLA deadlines: CRITICAL 1h, HIGH 4h, MEDIUM 8h, LOW 24h.
+- Overdue-ticket filtering backed by a partial index; resolved and closed tickets are excluded.
+- Stable pagination with `LIMIT`, `OFFSET`, and `ORDER BY id`.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Main --> TicketService
-    TicketService --> TicketRepository
-    TicketService --> UserRepository
-    TicketService --> CatalogRepository
-    TicketService --> CommentRepository
-    TicketService --> NotificationService
-    TicketRepository --> JdbcTicketRepository
-    UserRepository --> JdbcUserRepository
-    CatalogRepository --> JdbcCatalogRepository
-    CommentRepository --> JdbcCommentRepository
-    JdbcTicketRepository --> PostgreSQL
-    JdbcUserRepository --> PostgreSQL
-    JdbcCatalogRepository --> PostgreSQL
-    JdbcCommentRepository --> PostgreSQL
+flowchart TD
+    A[Console Main] --> B[TicketService]
+    B --> C[TicketRepository interface]
+    B --> D[UserRepository and CommentRepository]
+    C --> E[JdbcTicketRepository]
+    D --> F[JDBC implementations]
+    E --> G[(PostgreSQL)]
+    F --> G
 ```
 
-Domain models retain the user-role hierarchy and ticket lifecycle rules. The service layer validates requests; repositories handle SQL, row mapping and transaction boundaries. Database credentials are supplied through environment variables, not source code.
+The service owns business rules and deadline calculation. Repositories own parameterized SQL, row mapping, and transactions. Domain models represent tickets, users and comments.
 
 ## Getting started
 
-Requirements: JDK 17+, Maven, PostgreSQL 16–18. Create a local database named `helpdesk_db` owned by a non-superuser role `helpdesk_app`. See [RUN_RU.md](RUN_RU.md) for detailed Arch Linux setup.
-
-From the repository root:
+Requirements: Java 17+, Maven, Docker with Compose (or a separate PostgreSQL database).
 
 ```bash
-psql -h localhost -U helpdesk_app -d helpdesk_db -v ON_ERROR_STOP=1 -f sql/01_schema.sql
-psql -h localhost -U helpdesk_app -d helpdesk_db -v ON_ERROR_STOP=1 -f sql/02_seed.sql
-printf 'Database password: '; read -rs DB_PASSWORD; echo; export DB_PASSWORD
-mvn compile exec:java
-mvn exec:java -Dexec.args=list
+cp .env.example .env
+# Edit .env and replace the example password with a local password.
+set -a
+source ./.env
+set +a
+docker compose up -d db
+docker compose ps
+mvn clean compile
+mvn exec:java
 ```
 
-`sql/01_schema.sql` is a one-time initialization script. The second Java command only reads persisted tickets. `DB_URL` and `DB_USER` can override the defaults.
+The isolated database uses host port 5433 so an existing PostgreSQL service on port 5432 can continue running. Configuration uses `DB_URL`, `DB_USER`, and `DB_PASSWORD`. Never commit `.env`.
 
-## Testing
+## Verification
+
+Run the following only on the dedicated disposable lab database: the original diagnostic resets tables and sample data before each check.
 
 ```bash
-mvn test-compile exec:java -Dexec.mainClass=helpdesk.TransitionChecks -Dexec.classpathScope=test
-mvn test-compile exec:java -Dexec.mainClass=helpdesk.IntegrationChecks -Dexec.classpathScope=test
+mvn -q exec:java -Dexec.mainClass=edu.helpdesk.Diagnostics
+mvn -q exec:java -Dexec.mainClass=edu.helpdesk.SlaDiagnostics
 ```
 
-The first runner checks all 25 lifecycle transitions without a database. The second requires the initialized local database and exercises CRUD, role checks, filtering, comments, cancellation, and a real foreign-key failure after a status update to demonstrate rollback. It removes its temporary records.
+The unchanged original suite targets **11 PASS / 0 FAIL**. The additional suite targets **5 PASS / 0 FAIL**, covering four SLA priorities, overdue filtering, exclusion of future and completed tickets, pagination, and rollback/lifecycle. The Java sources were compiled with `javac --release 17`; database-backed results must be verified locally.
 
-## SQL reports
+The original diagnostic inserts sample records directly without a deadline. To restore SLA deadlines on those fixtures after the suite:
 
-`sql/03_reports.sql` contains inspection queries and grouped reports. The database includes foreign keys, enums, constraints and indexes. Attachments are represented by a metadata table; file upload is not implemented.
+```bash
+docker compose exec -T db psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 < db/maintenance/backfill_due_at.sql
+```
+
+See [RUN_RU.md](RUN_RU.md) for the complete reproducible baseline/fixed workflow and manual checks. The supplied assignment is retained in `STUDENT_TASK.md`.
 
 ## Scope
 
-This is a console-based educational backend, not a production help desk or an ML application. It runs a predefined scenario rather than an interactive menu. The design demonstrates persistent data access, transaction integrity, separation of concerns, and testable business rules without Spring or Hibernate.
+This is a learning project, not a production service. The console uses seeded users without authentication, the database is local, and tests require PostgreSQL. No external notification service or ML model is implemented.
+
+Optional local model check (no database required):
+
+```bash
+mvn -q test-compile exec:java -Dexec.mainClass=edu.helpdesk.ModelChecks -Dexec.classpathScope=test
+```
+
+All 16 transition combinations passed in the local Java-only verification.

@@ -1,7 +1,13 @@
 target/
-out/
 .idea/
 *.iml
-*.class
+.classpath
+.project
+.settings/
 .env
+*.log
+
 .env.*
+!.env.example
+out/
+*.class
