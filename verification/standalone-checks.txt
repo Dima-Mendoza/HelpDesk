@@ -1,0 +1,44 @@
+[notification] Confirmed 1 for Test
+PASS: lecture
+[notification] Confirmed 1 for Test
+PASS: external conflict
+[notification] Confirmed 1 for Test
+PASS: exam
+[notification] Confirmed 1 for Test
+PASS: lab
+[notification] Confirmed 1 for Test
+PASS: half-open boundary
+[notification] Confirmed 1 for Test
+[notification] Confirmed 2 for Test
+PASS: existing booking
+[notification] Cancelled 1
+[notification] Confirmed 3 for Test
+PASS: cancellation
+PASS: invalid interval
+[notification] Confirmed 1 for Test
+PASS: receipt
+[notification] Confirmed 1 for Test
+PASS: hybrid
+[notification] Confirmed 1 for Test
+PASS: hybrid conflict
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+PASS: all event types agree
+[notification] Confirmed 1 for Test
+[notification] Confirmed 1 for Test
+PASS: modern conflict and boundary
+[notification] Confirmed 1 for Test
+PASS: hybrid equipment
+[notification] Confirmed 1 for Test
+PASS: replacement policy
+[notification] Confirmed 1 for Test
+[notification] Cancelled 1
+PASS: observer
+PASS: no room
+Standalone checks: 17/17 passed

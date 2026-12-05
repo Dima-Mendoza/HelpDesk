@@ -1,0 +1,6 @@
+[notification] Confirmed 1 for Dr. Ivanova
+[notification] Confirmed 2 for Prof. Petrov
+[notification] Confirmed 3 for Assistant Kim
+Booking #1 | Room A101 | 11:00-12:00
+Booking #2 | Room D401 | 11:00-12:00
+Booking #3 | Room B201 | 12:00-13:00

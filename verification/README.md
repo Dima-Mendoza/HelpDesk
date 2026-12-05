@@ -1,0 +1,1 @@
+Actual terminal logs from a JDK 21 environment using javac --release 17. Starter and refactored default output are identical. The original nine JUnit tests and the external package were compared byte-for-byte. The 17 standalone checks passed. Maven was not installed and Maven Central was unreachable; JUnit results must be obtained locally. No JUnit logs were fabricated.

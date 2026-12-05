@@ -2,6 +2,5 @@ target/
 out/
 .idea/
 *.iml
-*.class
-.env
-.env.*
+.vscode/
+.DS_Store

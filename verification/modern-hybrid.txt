@@ -1,0 +1,7 @@
+Source: modern
+[notification] Confirmed 1 for Hybrid A
+[notification] Confirmed 2 for Hybrid B
+HYBRID: Booking #1 | Room A101 | 11:00-12:00
+HYBRID (external conflict): Booking #2 | Room E201 | 09:30-10:00
+[notification] Cancelled 1
+Audit: [CREATED 1, CREATED 2, CANCELLED 1]

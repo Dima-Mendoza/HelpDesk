@@ -1,68 +1,44 @@
-# Help Desk — PostgreSQL & JDBC
+# CampusBooking — Room Booking System
 
-A database-backed evolution of the Java 17 Help Desk project. The application persists users, support tickets, categories, departments, comments, and status history in PostgreSQL instead of an in-memory collection.
+A Java 17 university room-booking application refactored from a supplied starter project. It demonstrates pragmatic design patterns, regression testing and integration boundaries without a database or framework.
 
 ## Features
-
-- JDBC repositories for ticket and user CRUD with parameterized SQL and generated IDs.
-- Transactional ticket assignment and status changes, including status history and rollback.
-- Row-level locking (`SELECT ... FOR UPDATE`) to serialize concurrent status changes.
-- User roles, active categories, external and internal comments, and input validation.
-- Combined status/priority filtering, case-insensitive search (`ILIKE`), and JOIN-based ticket details.
-- SQL reporting by status, category, and support-agent workload.
-- Existing console/email/Telegram notification interfaces; email and Telegram are simulated.
+- Lecture, exam, lab and hybrid room selection, with smallest available suitable room preferred.
+- Two interchangeable timetable providers (legacy text and modern structured slots).
+- Conflict detection against external schedules and local bookings using half-open intervals.
+- Cancellation, deterministic receipts and independent notification/audit listeners.
 
 ## Architecture
+- **Strategy:** `RoomSelectionPolicy` and four implementations. `DefaultPolicies` assembles an event-to-policy map; `BookingService` handles availability and booking, not event-specific rules.
+- **Adapter:** `TimetablePort`, `LegacyTimetableAdapter`, `ModernTimetableAdapter`. Both expose internal `BusyInterval` values. Vendor classes are unchanged.
+- **Observer:** `BookingListener`, `NotificationListener`, `AuditListener`. Subscribers can be registered without editing booking logic.
+- **No extra pattern:** `ReceiptFormatter` is unchanged because its format is small and stable.
 
-```mermaid
-flowchart LR
-    Main --> TicketService
-    TicketService --> TicketRepository
-    TicketService --> UserRepository
-    TicketService --> CatalogRepository
-    TicketService --> CommentRepository
-    TicketService --> NotificationService
-    TicketRepository --> JdbcTicketRepository
-    UserRepository --> JdbcUserRepository
-    CatalogRepository --> JdbcCatalogRepository
-    CommentRepository --> JdbcCommentRepository
-    JdbcTicketRepository --> PostgreSQL
-    JdbcUserRepository --> PostgreSQL
-    JdbcCatalogRepository --> PostgreSQL
-    JdbcCommentRepository --> PostgreSQL
-```
+The original two-argument legacy constructor remains as a compatibility bridge for the unchanged starter tests. New code uses the `TimetablePort` constructor. To add a policy, implement `RoomSelectionPolicy`, register it in the map and pass it to the service. If a new event type is needed, extend `EventType` too; `book()` does not change.
 
-Domain models retain the user-role hierarchy and ticket lifecycle rules. The service layer validates requests; repositories handle SQL, row mapping and transaction boundaries. Database credentials are supplied through environment variables, not source code.
-
-## Getting started
-
-Requirements: JDK 17+, Maven, PostgreSQL 16–18. Create a local database named `helpdesk_db` owned by a non-superuser role `helpdesk_app`. See [RUN_RU.md](RUN_RU.md) for detailed Arch Linux setup.
-
-From the repository root:
+## Build and run
+Requires JDK 17+ and Maven (JUnit dependencies are downloaded on first use).
 
 ```bash
-psql -h localhost -U helpdesk_app -d helpdesk_db -v ON_ERROR_STOP=1 -f sql/01_schema.sql
-psql -h localhost -U helpdesk_app -d helpdesk_db -v ON_ERROR_STOP=1 -f sql/02_seed.sql
-printf 'Database password: '; read -rs DB_PASSWORD; echo; export DB_PASSWORD
-mvn compile exec:java
-mvn exec:java -Dexec.args=list
+mvn clean test
+mvn -q -DskipTests package
+java -cp target/classes ru.edu.campus.App
+java -cp target/classes ru.edu.campus.App legacy hybrid
+java -cp target/classes ru.edu.campus.App modern hybrid
 ```
 
-`sql/01_schema.sql` is a one-time initialization script. The second Java command only reads persisted tickets. `DB_URL` and `DB_USER` can override the defaults.
-
-## Testing
+Without Maven:
 
 ```bash
-mvn test-compile exec:java -Dexec.mainClass=helpdesk.TransitionChecks -Dexec.classpathScope=test
-mvn test-compile exec:java -Dexec.mainClass=helpdesk.IntegrationChecks -Dexec.classpathScope=test
+sh scripts/run.sh legacy hybrid
+sh scripts/run.sh modern hybrid
+sh scripts/check.sh
 ```
 
-The first runner checks all 25 lifecycle transitions without a database. The second requires the initialized local database and exercises CRUD, role checks, filtering, comments, cancellation, and a real foreign-key failure after a status update to demonstrate rollback. It removes its temporary records.
+The original demonstration returns A101, D401 and B201. Both hybrid demonstrations return A101 at 11:00 and E201 at 09:30 (A101 is occupied). All examples use 2026-12-01.
 
-## SQL reports
+## Tests and verification
+The nine original JUnit tests are unchanged; eight JUnit tests were added in `PatternExtensionTest`. A separate standalone runner (`SmokeChecks`) covers the same main scenarios. Compilation with `javac --release 17` and 17/17 standalone checks were verified. Maven/JUnit execution was unavailable in the preparation environment, so run `mvn clean test` locally to verify all 17 JUnit tests.
 
-`sql/03_reports.sql` contains inspection queries and grouped reports. The database includes foreign keys, enums, constraints and indexes. Attachments are represented by a metadata table; file upload is not implemented.
-
-## Scope
-
-This is a console-based educational backend, not a production help desk or an ML application. It runs a predefined scenario rather than an interactive menu. The design demonstrates persistent data access, transaction integrity, separation of concerns, and testable business rules without Spring or Hibernate.
+## Limitations
+Bookings and audit records are in memory. The sample APIs are deterministic local stubs, not network integrations. Single-process, sequential usage is assumed; concurrent booking would require atomic conflict checks and durable storage. Observer callbacks are synchronous and best-effort, not a durable event queue.
