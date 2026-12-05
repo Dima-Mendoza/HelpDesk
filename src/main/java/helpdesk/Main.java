@@ -1,98 +1,75 @@
 package helpdesk;
 
+import helpdesk.config.DatabaseConfig;
 import helpdesk.model.*;
 import helpdesk.repository.*;
+import helpdesk.repository.jdbc.*;
 import helpdesk.service.*;
-import helpdesk.extension.*;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 public class Main {
-    public static void main(String[] args) {
-        System.out.println("=== HELP DESK ===");
-        Customer customer = new Customer(1, "Анна Петрова", "anna@mail.ru");
-        SupportAgent agent = new SupportAgent(2, "Сергей Иванов", "sergey@helpdesk.ru");
-        Administrator admin = new Administrator(3, "Олег", "admin@helpdesk.ru");
+    public static void main(String[] args) throws SQLException {
+        System.out.println("=== HELP DESK / PostgreSQL ===");
+        try (Connection connection = DatabaseConfig.getConnection()) {
+            System.out.println("Подключение успешно: " + connection.getMetaData().getDatabaseProductVersion());
+            System.out.println("AutoCommit = " + connection.getAutoCommit());
+        }
+        TicketRepository tickets = new JdbcTicketRepository();
+        UserRepository users = new JdbcUserRepository();
+        CatalogRepository catalog = new JdbcCatalogRepository();
+        CommentRepository comments = new JdbcCommentRepository();
+        TicketService service = new TicketService(tickets, users, catalog, comments, new ConsoleNotificationService());
+
+        // Повторный запуск без INSERT: читаем ранее сохранённые данные.
+        if (args.length > 0 && args[0].equals("list")) {
+            System.out.println("=== СОХРАНЁННЫЕ ЗАЯВКИ ===");
+            for (String row : tickets.findDetails()) System.out.println(row);
+            return;
+        }
+        User customer = users.findByEmail("anna@example.org").orElseThrow();
+        User agent = users.findByEmail("sergey.net@example.org").orElseThrow();
         System.out.println("Клиент: " + customer.getName());
-        System.out.println("Специалист: " + agent.getName());
-
-        TicketRepository repository = new InMemoryTicketRepository();
-        NotificationService notification = new ConsoleNotificationService();
-        TicketService service = new TicketService(notification, repository);
-
-        Ticket ticket = new UniversityTicket(1, "Не работает Wi-Fi",
-                "Нет подключения к сети", TicketPriority.HIGH, TicketCategory.NETWORK);
-        System.out.println("Заявка #" + ticket.getId() + ": " + ticket.getTitle()
-                + " | " + ticket.getStatus());
-        service.startTicket(ticket);
-        System.out.println("Статус: " + ticket.getStatus());
-        service.resolveTicket(ticket);
-        System.out.println("Статус: " + ticket.getStatus());
-        service.closeTicket(ticket);
-        System.out.println("Статус: " + ticket.getStatus());
-        service.addTicket(ticket);
-
-        Ticket second = new UniversityTicket(2, "Ошибка приложения",
-                "Программа не запускается", TicketPriority.MEDIUM, TicketCategory.SOFTWARE);
-        Ticket third = new UniversityTicket(3, "Не печатает принтер",
-                "Принтер не отвечает", TicketPriority.LOW, TicketCategory.HARDWARE);
-        service.addTicket(second);
-        service.addTicket(third);
-
-        System.out.println("\n=== Все заявки ===");
-        printTickets(service.getAllTickets());
-
-        System.out.println("\n=== Полиморфизм пользователей ===");
-        List<User> users = new ArrayList<>();
-        users.add(customer);
-        users.add(agent);
-        users.add(admin);
-        for (User user : users) {
-            user.performAction();
+        System.out.println("Исполнитель: " + agent.getName());
+        System.out.println("Отсутствующий email: " + users.findByEmail("missing@example.org").isEmpty());
+        System.out.println("=== КАТЕГОРИИ ===");
+        Category selected = null;
+        for (Category category : catalog.findAllCategories()) {
+            System.out.println(category);
+            if (category.getName().equals("Сеть") && category.getActive()) selected = category;
         }
+        if (selected == null) throw new IllegalStateException("Нет активной категории Сеть");
+        System.out.println("=== ПОДРАЗДЕЛЕНИЯ ===");
+        for (Department department : catalog.findAllDepartments()) System.out.println(department);
 
-        System.out.println("\n=== Проверка запрещённых переходов ===");
-        service.resolveTicket(second);
-        service.cancelTicket(ticket);
-
-        System.out.println("\n=== Другие способы уведомления ===");
-        TicketService emailService = new TicketService(new EmailNotificationService(), repository);
-        TicketService telegramService = new TicketService(new TelegramNotificationService(), repository);
-        emailService.startTicket(second);
-        telegramService.cancelTicket(third);
-
-        System.out.println("\n=== Поиск по ID ===");
-        Optional<Ticket> found = repository.findById(2);
-        if (found.isPresent()) {
-            System.out.println(found.get());
-        } else {
-            System.out.println("Заявка не найдена");
-        }
-        System.out.println("ID 99 существует: " + repository.findById(99).isPresent());
-
-        System.out.println("\n=== Заявки IN_PROGRESS ===");
-        printTickets(repository.findByStatus(TicketStatus.IN_PROGRESS));
-        System.out.println("\n=== Заявки HIGH ===");
-        printTickets(repository.findByPriority(TicketPriority.HIGH));
-        System.out.println("\n=== Категория NETWORK ===");
-        CategoryFilter filter = new CategoryFilter();
-        printTickets(filter.findByCategory(repository.findAll(), TicketCategory.NETWORK));
-
-        System.out.println("\n=== Статистика ===");
-        service.getStatistics();
-
-        System.out.println("\n=== SLA и история заявки #1 ===");
-        System.out.println("Создана: " + ticket.getCreatedAt());
-        System.out.println("Срок: " + ticket.getDeadline());
-        for (StatusChange change : ticket.getHistory()) {
-            System.out.println(change);
-        }
-    }
-
-    private static void printTickets(List<Ticket> tickets) {
-        for (Ticket ticket : tickets) {
-            System.out.println(ticket);
-        }
+        Ticket ticket = service.createTicket("Не работает Wi-Fi", "Ноутбук подключён, но Интернета нет",
+                selected.getDefaultPriority(), customer.getId(), selected.getId());
+        long id = ticket.getId();
+        System.out.println("=== ЖИЗНЕННЫЙ ЦИКЛ ===");
+        System.out.println("ID из PostgreSQL: " + id);
+        System.out.println(tickets.findById(id).orElseThrow());
+        service.assignTicket(id, agent.getId());
+        System.out.println(tickets.findById(id).orElseThrow());
+        service.addComment(id, customer.getId(), "После перезагрузки сеть не появилась", false);
+        service.changeStatus(id, TicketStatus.RESOLVED, agent.getId());
+        System.out.println(tickets.findById(id).orElseThrow());
+        service.addComment(id, agent.getId(), "Исправлены настройки DNS", true);
+        service.changeStatus(id, TicketStatus.CLOSED, agent.getId());
+        System.out.println(tickets.findById(id).orElseThrow());
+        System.out.println("=== ИСТОРИЯ СТАТУСОВ ===");
+        for (TicketStatusHistory history : tickets.findHistory(id)) System.out.println(history);
+        System.out.println("=== ВСЕ КОММЕНТАРИИ (СОТРУДНИК) ===");
+        for (TicketComment comment : service.readComments(id, agent.getId())) System.out.println(comment);
+        System.out.println("=== ТОЛЬКО ВНЕШНИЕ (КЛИЕНТ) ===");
+        for (TicketComment comment : service.readComments(id, customer.getId())) System.out.println(comment);
+        System.out.println("=== JOIN: КАРТОЧКИ ЗАЯВОК ===");
+        for (String row : tickets.findDetails()) System.out.println(row);
+        System.out.println("=== ФИЛЬТР CLOSED + HIGH ===");
+        for (Ticket item : tickets.findByStatusAndPriority(TicketStatus.CLOSED, TicketPriority.HIGH)) System.out.println(item);
+        System.out.println("=== ПОИСК ILIKE: wi-fi ===");
+        for (Ticket item : tickets.search("wi-fi")) System.out.println(item);
+        System.out.println("=== СТАТИСТИКА ===");
+        for (String row : tickets.getStatistics()) System.out.println(row);
+        System.out.println("Перезапустите с аргументом list: заявка #" + id + " сохранена.");
     }
 }

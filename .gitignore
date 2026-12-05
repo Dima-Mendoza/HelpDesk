@@ -1,7 +1,7 @@
-.idea/
-.vscode/
-out/
-build/
 target/
-*.class
+out/
+.idea/
 *.iml
+*.class
+.env
+.env.*

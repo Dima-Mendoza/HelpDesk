@@ -1,175 +1,68 @@
-# Help Desk — Java Ticket Management System
+# Help Desk — PostgreSQL & JDBC
 
-![Java](https://img.shields.io/badge/Java-17-orange)
-![Architecture](https://img.shields.io/badge/Architecture-Modular-blue)
-![Tests](https://img.shields.io/badge/Tests-22%20Passed-brightgreen)
-![Dependencies](https://img.shields.io/badge/Dependencies-None-lightgrey)
-
-A lightweight console-based help desk application built with Java 17. The system manages support tickets, validates state transitions, and demonstrates object-oriented programming and modular software architecture.
-
-Developed as a university project with a focus on software engineering fundamentals, maintainability, separation of concerns, and automated testing.
+A database-backed evolution of the Java 17 Help Desk project. The application persists users, support tickets, categories, departments, comments, and status history in PostgreSQL instead of an in-memory collection.
 
 ## Features
 
-- **Ticket Management** — creation, processing, resolution, cancellation, and closure of support tickets.
-- **SLA Management** — automatic deadline calculation based on ticket priority.
-- **State Validation** — prevention of invalid status transitions.
-- **Status History** — tracking state changes with timestamps.
-- **User Roles** — Customer, Support Agent, and Administrator.
-- **Search and Filtering** — filtering tickets by status, priority, and category.
-- **Notification System** — interchangeable Console, Email, and Telegram implementations.
-- **Statistics** — aggregation of tickets by status.
-
-## Tech Stack
-
-| Technology | Purpose |
-|------------|---------|
-| Java 17 | Core programming language |
-| OOP | Application design |
-| Collections Framework | In-memory data storage |
-| Optional | Safe repository lookup |
-| LocalDateTime | SLA and timestamp management |
-| Custom Test Runner | Automated testing |
-
-## Project Structure
-
-```text
-src/
-├── main/java/helpdesk/
-│   ├── Main.java
-│   ├── model/
-│   ├── service/
-│   ├── repository/
-│   └── extension/
-└── test/java/helpdesk/
-    └── TicketTest.java
-```
+- JDBC repositories for ticket and user CRUD with parameterized SQL and generated IDs.
+- Transactional ticket assignment and status changes, including status history and rollback.
+- Row-level locking (`SELECT ... FOR UPDATE`) to serialize concurrent status changes.
+- User roles, active categories, external and internal comments, and input validation.
+- Combined status/priority filtering, case-insensitive search (`ILIKE`), and JOIN-based ticket details.
+- SQL reporting by status, category, and support-agent workload.
+- Existing console/email/Telegram notification interfaces; email and Telegram are simulated.
 
 ## Architecture
 
-The application separates domain models, business logic, notifications, and data storage.
-
 ```mermaid
-flowchart TD
-    A[Main] --> B[TicketService]
-    B --> C[Ticket]
-    B --> D[NotificationService]
-    B --> E[TicketRepository]
-    D --> F[ConsoleNotificationService]
-    D --> G[EmailNotificationService]
-    D --> H[TelegramNotificationService]
-    E --> I[InMemoryTicketRepository]
+flowchart LR
+    Main --> TicketService
+    TicketService --> TicketRepository
+    TicketService --> UserRepository
+    TicketService --> CatalogRepository
+    TicketService --> CommentRepository
+    TicketService --> NotificationService
+    TicketRepository --> JdbcTicketRepository
+    UserRepository --> JdbcUserRepository
+    CatalogRepository --> JdbcCatalogRepository
+    CommentRepository --> JdbcCommentRepository
+    JdbcTicketRepository --> PostgreSQL
+    JdbcUserRepository --> PostgreSQL
+    JdbcCatalogRepository --> PostgreSQL
+    JdbcCommentRepository --> PostgreSQL
 ```
 
-### Design Principles
+Domain models retain the user-role hierarchy and ticket lifecycle rules. The service layer validates requests; repositories handle SQL, row mapping and transaction boundaries. Database credentials are supplied through environment variables, not source code.
 
-- **Encapsulation** — internal ticket state is protected and modified only through controlled methods.
-- **Inheritance** — different user roles extend a common abstract User class.
-- **Polymorphism** — user roles and notification implementations provide different behavior through common abstractions.
-- **Abstraction** — interfaces separate business logic from implementation details.
-- **Separation of Concerns** — each component has a clearly defined responsibility.
+## Getting started
 
-## Ticket Lifecycle
+Requirements: JDK 17+, Maven, PostgreSQL 16–18. Create a local database named `helpdesk_db` owned by a non-superuser role `helpdesk_app`. See [RUN_RU.md](RUN_RU.md) for detailed Arch Linux setup.
 
-```mermaid
-stateDiagram-v2
-    [*] --> NEW
-    NEW --> IN_PROGRESS
-    IN_PROGRESS --> RESOLVED
-    RESOLVED --> CLOSED
-    NEW --> CANCELLED
-    IN_PROGRESS --> CANCELLED
-    RESOLVED --> CANCELLED
-    CLOSED --> [*]
-    CANCELLED --> [*]
-```
-
-Invalid state transitions are rejected. Notifications are generated only after successful operations.
-
-## SLA Management
-
-Each ticket receives a deadline based on its priority.
-
-| Priority | Resolution Deadline |
-|----------|---------------------|
-| CRITICAL | 30 minutes |
-| HIGH | 2 hours |
-| MEDIUM | 8 hours |
-| LOW | 24 hours |
-
-## Getting Started
-
-### Prerequisites
-
-- JDK 17 or later
-- Git
-
-No external libraries or build tools are required.
-
-### Build and Run
-
-Run the following commands from the repository root:
+From the repository root:
 
 ```bash
-mkdir -p out
-
-javac --release 17 -encoding UTF-8 -d out \
-    $(find src/main/java src/test/java -name '*.java')
-
-java -Dfile.encoding=UTF-8 -cp out helpdesk.Main
+psql -h localhost -U helpdesk_app -d helpdesk_db -v ON_ERROR_STOP=1 -f sql/01_schema.sql
+psql -h localhost -U helpdesk_app -d helpdesk_db -v ON_ERROR_STOP=1 -f sql/02_seed.sql
+printf 'Database password: '; read -rs DB_PASSWORD; echo; export DB_PASSWORD
+mvn compile exec:java
+mvn exec:java -Dexec.args=list
 ```
 
-The application demonstrates ticket creation, status transitions, notifications, filtering, statistics, and SLA management.
-
-Console messages are currently in Russian.
+`sql/01_schema.sql` is a one-time initialization script. The second Java command only reads persisted tickets. `DB_URL` and `DB_USER` can override the defaults.
 
 ## Testing
 
-Run automated checks:
-
 ```bash
-java -Dfile.encoding=UTF-8 -cp out helpdesk.TicketTest
+mvn test-compile exec:java -Dexec.mainClass=helpdesk.TransitionChecks -Dexec.classpathScope=test
+mvn test-compile exec:java -Dexec.mainClass=helpdesk.IntegrationChecks -Dexec.classpathScope=test
 ```
 
-The project includes **22 automated checks** covering:
+The first runner checks all 25 lifecycle transitions without a database. The second requires the initialized local database and exercises CRUD, role checks, filtering, comments, cancellation, and a real foreign-key failure after a status update to demonstrate rollback. It removes its temporary records.
 
-- Valid and invalid state transitions
-- Ticket cancellation
-- Input validation
-- SLA calculations
-- Status history
-- Collection encapsulation
-- Repository operations
-- Search and filtering
-- Notification behavior
+## SQL reports
 
-All 22 checks passed using Java 17 compilation compatibility.
+`sql/03_reports.sql` contains inspection queries and grouped reports. The database includes foreign keys, enums, constraints and indexes. Attachments are represented by a metadata table; file upload is not implemented.
 
-## Engineering Skills Demonstrated
+## Scope
 
-- Object-Oriented Programming
-- Modular Software Architecture
-- Interface-Based Design
-- Dependency Injection
-- State Management
-- Business Logic Implementation
-- Data Validation
-- Automated Testing
-- Collection Management
-- Maintainable Code Design
-
-## Current Limitations
-
-- Data is stored in memory.
-- Email and Telegram notifications are simulated.
-- The application runs a predefined console scenario.
-
-## Future Improvements
-
-- PostgreSQL integration
-- REST API
-- Docker containerization
-- CI/CD with GitHub Actions
-- Unit testing with JUnit
-- NLP-based automatic ticket classification
-- ML-based ticket priority prediction
+This is a console-based educational backend, not a production help desk or an ML application. It runs a predefined scenario rather than an interactive menu. The design demonstrates persistent data access, transaction integrity, separation of concerns, and testable business rules without Spring or Hibernate.
